@@ -1,4 +1,5 @@
 #include "engine/CanvasEngine.h"
+#include "engine/SkiaCanvas.h"
 #include "brush/DabGenerator.h"
 #include <cassert>
 #include <cmath>
@@ -23,6 +24,14 @@ int main() {
     for (auto& p : allBrushPresets()) if (p.functionalPhase1) ++functional;
     assert(functional == 5);
     assert(brushPreset(BrushId::PencilHB) != nullptr);
+
+    // Phase 1B step 1: Skia adapter present but opt-in (off in default build)
+#ifndef UT_DRAW_HAS_SKIA
+    assert(!SkiaCanvasSurface::available());
+    SkiaCanvasSurface sk; assert(!sk.initRaster(8, 8));
+#else
+    assert(SkiaCanvasSurface::available());
+#endif
 
     // Surface 200x200, canvas rect inset by 50 (export boundary)
     Rect canvas{50, 50, 100, 100};
