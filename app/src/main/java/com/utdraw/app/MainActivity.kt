@@ -21,7 +21,6 @@ class MainActivity : Activity() {
         web.settings.domStorageEnabled = true
         web.settings.allowFileAccess = true
         web.settings.allowContentAccess = false
-        web.settings.loadsWithOverviewMode = true
         web.settings.useWideViewPort = true
         web.webViewClient = WebViewClient()
         webView = web
