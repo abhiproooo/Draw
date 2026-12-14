@@ -4,3 +4,10 @@ build/
 node_modules/
 *.mp4
 *.gif
+
+local.properties
+.gradle/
+app/build/
+build/
+dist/
+*.apk

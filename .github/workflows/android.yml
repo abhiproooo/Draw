@@ -1,0 +1,57 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.9'
+
+      - name: Locate SDK
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> $GITHUB_ENV
+          echo "sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" > local.properties
+
+      - name: Accept SDK licenses
+        run: |
+          SDKMGR="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMGR" ] || SDKMGR="${ANDROID_HOME}/cmdline-tools/16.0/bin/sdkmanager"
+          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+
+      - name: Install SDK packages
+        run: |
+          SDKMGR="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMGR" ] || SDKMGR="${ANDROID_HOME}/cmdline-tools/16.0/bin/sdkmanager"
+          "$SDKMGR" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: No banned name / no leaked token in repo
+        run: |
+          ! grep -ri "fli""pa" . --exclude-dir=.git --exclude-dir=build || { echo "banned name found"; exit 1; }
+          ! grep -rE "ghp_[A-Za-z0-9]{20,}" . --exclude-dir=.git --exclude-dir=build || { echo "token-like string found"; exit 1; }
+
+      - name: Build debug APK
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ut-draw-phase1-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
