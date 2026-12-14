@@ -58,7 +58,7 @@ An APK release is published after every phase.
       32 presets / 5 functional brushes · dab LRU · native tests + CI ·
       browser prototype · first APK (WebView shell, `v0.1.0-phase1`)
 - [x] 1B-step1 Skia adapter skeleton + CMake opt-in (`UT_DRAW_ENABLE_SKIA`, default OFF; CPU fallback retained)
-- [ ] 1B-step2 Fetch/link prebuilt Skia in CI, `SkSurfaces::Raster` path live
+- [x] 1B-step2 System Skia (`apt libskia-dev`) in CI, `SkSurfaces::Raster` path live + tested
 - [ ] 1B-step3 GPU `RenderTarget` backend (shared `GrDirectContext`)
 - [ ] 1C Native Android shell: `GLSurfaceView` + JNI → shared C++ core (replaces WebView)
 

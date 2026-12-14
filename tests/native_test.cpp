@@ -31,6 +31,7 @@ int main() {
     SkiaCanvasSurface sk; assert(!sk.initRaster(8, 8));
 #else
     assert(SkiaCanvasSurface::available());
+    { SkiaCanvasSurface sk; assert(sk.initRaster(16, 16)); assert(sk.canvas() != nullptr); }
 #endif
 
     // Surface 200x200, canvas rect inset by 50 (export boundary)

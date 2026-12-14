@@ -5,12 +5,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build C++ core
+      - name: Install system Skia (Phase 1B step 2)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libskia-dev
+      - name: Build C++ core (CPU fallback)
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j
-      - name: Run tests
+      - name: Run tests (CPU fallback)
         run: ./build/utdraw_tests
+      - name: Build C++ core (Skia raster)
+        run: |
+          cmake -S . -B build-skia -DCMAKE_BUILD_TYPE=Release -DUT_DRAW_ENABLE_SKIA=ON
+          cmake --build build-skia -j
+      - name: Run tests (Skia raster)
+        run: ./build-skia/utdraw_tests
       - name: No banned name / no leaked token in repo
         run: |
           ! grep -ri "fli""pa" . --exclude-dir=.git || { echo "banned name found"; exit 1; }
