@@ -35,8 +35,42 @@ prototype/                   # browser preview of brush behaviour
   only re-does those.
 - Inner loops use `float` alpha math (vectorizable), per spec §8.3.
 
-## Data model (target, Phases 2–3)
+## Data model (target, Phases 2–3) — unified timeline
 
-`Project { fps=12, canvasW/H, background, layers[], audioTracks[] }` —
-see the detailed spec. Frame 0 always exists per layer; hold semantics
-(keyframe lives until next keyframe).
+One timeline model drives *both* layouts (Classic mini-strip and Studio
+full view are presentations of it, never separate structures):
+
+```
+Project { id, name, fps=12, canvasW/H, background, timeline, createdAt, modifiedAt }
+
+Timeline        { rows: TimelineRow[] }              // display order = z-order
+TimelineRow     = LayerRow | AudioRow                // audio rows may sit BETWEEN layer rows
+LayerRow        { layerId, nodes: Node[] }           // frame 0 keyframe always exists
+AudioRow        { trackId, nodes: Node[] }           // volume, muted
+
+Node            = Item | Group                       // GROUP NESTING: recursive
+Item            = Keyframe { startFrame, holdUntil, frameTileData }   // hold = stretch
+                | ImageItem { startFrame, durationFrames, asset }
+                | VideoItem { startFrame, durationFrames, asset, audioIncluded }
+                | AudioItem { startFrame, durationFrames, asset }
+Group           { children: Node[], repeat: int }    // stretch group => repeat/loop
+
+resolve(row, t): walk nodes in order, expand groups by `repeat`,
+                 apply hold/stretch -> the item visible at frame t
+```
+
+- **Project undo log** (Phase 2+): every mutating op appends
+  `{seq: monotonic, kind, before/after snapshot refs}` across *all*
+  rows/frames/layers. Undo pops in true operation order — deleted
+  frames and whole layers are recoverable. Not a per-frame stack.
+- **Layer thumbnails** (Phase 3): each layer caches a small downscaled
+  composite thumbnail, refreshed on dirty tiles; shown in the layer selector.
+- **Blur / Smudge** (Phase 4 engine, Phase 5 tool): dab ops that sample
+  and blend existing pixels instead of painting new colour; they live in
+  the brush engine next to paint dabs, with size/strength params.
+- **Magic Cut** (tool entry Phase 5, AI quality Phase 9): selection →
+  cutout (on-device model or simplified saliency first), result becomes
+  a floating selection / new layer content.
+- Free limits in the model from the start: layers ≤3 (free) / unlimited
+  (Plus), audio tracks ≤6 (free) — enforced in Phase 9, represented in
+  Phase 2/3/7 data so no migration is needed later.
