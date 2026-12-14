@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>UT Draw — Phase 1 prototype</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,sans-serif;background:#2b2b33;color:#fff}
+  header{padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#1e1e24}
+  header b{font-size:18px} .tag{background:#ffb020;color:#111;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:700}
+  .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 14px;background:#34343e}
+  button.brush{background:#4a4a58;color:#fff;border:2px solid transparent;border-radius:12px;padding:8px 12px;font-size:14px;cursor:pointer}
+  button.brush.on{border-color:#ffb020;background:#5a5a6d}
+  label{font-size:13px} input[type=color]{width:40px;height:34px;border:none;background:none}
+  input[type=range]{width:110px}
+  #wrap{position:relative;margin:14px auto;width:min(96vw,960px)}
+  canvas#art{display:block;width:100%;height:auto;background:#888;border-radius:6px;touch-action:none;cursor:crosshair}
+  .hint{padding:0 14px 16px;font-size:13px;color:#ccc}
+</style></head><body>
+<header><b>UT Draw</b><span class="tag">Phase 1 prototype</span><span>5 brushes · draw outside the dashed frame = surface only, excluded from export</span></header>
+<div class="bar" id="brushes"></div>
+<div class="bar">
+  <label>Size <input id="size" type="range" min="1" max="40" value="8"> <span id="sizeVal">8</span></label>
+  <label>Opacity <input id="op" type="range" min="5" max="100" value="100"> <span id="opVal">100%</span></label>
+  <label>Color <input id="col" type="color" value="#222222"></label>
+  <button id="clear" class="brush">Clear</button>
+  <button id="undo" class="brush">Undo</button>
+</div>
+<div id="wrap"><canvas id="art" width="960" height="640"></canvas></div>
+<p class="hint">Stylus pressure (Pointer Events) maps to size/opacity per brush, like the C++ core. Dashed rect = canvas/export boundary. This prototype mirrors <code>shared/brush</code> params; the shipped app uses the same core via Skia.</p>
+<script>
+const cv=document.getElementById('art'),ctx=cv.getContext('2d');
+const FRAME={x:120,y:80,w:720,h:480};
+const BRUSHES=[
+ {id:'Pencil HB',grain:.35,hard:.65,soft:false},
+ {id:'Brush',grain:0,hard:.9,soft:false},
+ {id:'Airbrush',grain:0,hard:.05,soft:true},
+ {id:'Crayon',grain:.7,hard:.5,soft:false},
+ {id:'Pixel',grain:0,hard:1,soft:false,pixel:true},
+];
+let cur=BRUSHES[1],drawing=false,last=null,undoStack=[];
+const bar=document.getElementById('brushes');
+BRUSHES.forEach((b,i)=>{const btn=document.createElement('button');btn.className='brush'+(i===1?' on':'');btn.textContent=b.id;
+  btn.onclick=()=>{cur=b;bar.querySelectorAll('button').forEach(x=>x.classList.remove('on'));btn.classList.add('on')};bar.appendChild(btn)});
+function bg(){ctx.fillStyle='#9a9a9a';ctx.fillRect(0,0,cv.width,cv.height);ctx.fillStyle='#ffffff';ctx.fillRect(FRAME.x,FRAME.y,FRAME.w,FRAME.h)}
+function frameLine(){ctx.save();ctx.strokeStyle='#ff7043';ctx.lineWidth=3;ctx.setLineDash([10,7]);ctx.strokeRect(FRAME.x,FRAME.y,FRAME.w,FRAME.h);ctx.restore()}
+bg();
+const sizeEl=document.getElementById('size'),opEl=document.getElementById('op'),colEl=document.getElementById('col');
+function syncLabels(){sizeVal.textContent=sizeEl.value;opVal.textContent=opEl.value+'%'}
+sizeEl.oninput=opEl.oninput=syncLabels;syncLabels();
+function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*cv.width/r.width,y:(e.clientY-r.top)*cv.height/r.height}}
+function stamp(p,pressure){
+  const pr=pressure>0?pressure:1, r=Math.max(1,+sizeEl.value*(cur.id==='Brush'||cur.id==='Pencil HB'||cur.id==='Crayon'?(.35+.65*pr):1));
+  const op=(+opEl.value/100)*(cur.id==='Brush'?(.35+.65*pr):1);
+  ctx.fillStyle=colEl.value;ctx.globalAlpha=op;
+  if(cur.pixel){ctx.fillRect(Math.round(p.x-r),Math.round(p.y-r),r*2,r*2)}
+  else if(cur.soft){const gr=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,r*2);gr.addColorStop(0,colEl.value);gr.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=gr;ctx.beginPath();ctx.arc(p.x,p.y,r*2,0,7);ctx.fill()}
+  else{ctx.beginPath();ctx.arc(p.x,p.y,r,0,7);ctx.fill();
+    if(cur.grain>0){ctx.globalCompositeOperation='destination-out';for(let i=0;i<r*4;i++){const a=Math.random()*7,d=Math.random()*r;ctx.globalAlpha=Math.random()*cur.grain*.6;ctx.fillRect(p.x+Math.cos(a)*d,p.y+Math.sin(a)*d,2,2)}ctx.globalCompositeOperation='source-over'}}
+  ctx.globalAlpha=1;
+}
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);undoStack.push(cv.toDataURL());if(undoStack.length>20)undoStack.shift();drawing=true;last=pos(e);stamp(last,e.pressure);frameLine()});
+cv.addEventListener('pointermove',e=>{if(!drawing)return;const p=pos(e);const d=Math.hypot(p.x-last.x,p.y-last.y),step=Math.max(2,+sizeEl.value*.35),n=Math.max(1,Math.ceil(d/step));
+  for(let i=1;i<=n;i++)stamp({x:last.x+(p.x-last.x)*i/n,y:last.y+(p.y-last.y)*i/n},e.pressure);last=p;frameLine()});
+const end=()=>drawing=false;cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+document.getElementById('clear').onclick=()=>{undoStack.push(cv.toDataURL());bg()};
+document.getElementById('undo').onclick=()=>{const s=undoStack.pop();if(!s)return;const im=new Image();im.onload=()=>{ctx.clearRect(0,0,cv.width,cv.height);ctx.drawImage(im,0,0);frameLine()};im.src=s};
+frameLine();
+</script></body></html>

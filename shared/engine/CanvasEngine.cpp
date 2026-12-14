@@ -1,0 +1,55 @@
+#include "CanvasEngine.h"
+#include <algorithm>
+#include <cmath>
+
+namespace utdraw {
+
+CanvasEngine::CanvasEngine(int surfaceW, int surfaceH, Rect canvas)
+    : frame_(surfaceW, surfaceH), canvas_(canvas) {}
+
+void CanvasEngine::beginStroke(BrushId brush, Color color, float sizePx, float opacity) {
+    brush_ = brush; color_ = color;
+    size_ = std::max(0.5f, sizePx);
+    opacity_ = std::clamp(opacity, 0.f, 1.f);
+    active_ = true; last_.reset();
+}
+
+void CanvasEngine::stamp(float cx, float cy, float radius, float opacity, float angle) {
+    const BrushPreset* p = brushPreset(brush_);
+    float hardness = p ? p->hardness : 0.8f;
+    const DabMask& m = dabs_.get(brush_, radius, opacity, hardness, angle);
+    int ix = int(std::round(cx)), iy = int(std::round(cy));
+    int r = m.radius;
+    for (int dy = -r; dy <= r; ++dy)
+        for (int dx = -r; dx <= r; ++dx) {
+            float a = m.sample(dx, dy);
+            if (a > 0.f) frame_.blendPixel(ix + dx, iy + dy, color_, a);
+        }
+}
+
+void CanvasEngine::addPoint(float x, float y, float pressure) {
+    if (!active_) return;
+    const BrushPreset* p = brushPreset(brush_);
+    float pr = (pressure > 0.f) ? std::clamp(pressure, 0.f, 1.f) : 1.f;
+    float radius = size_;
+    float opacity = opacity_;
+    if (p && p->pressureToSize) radius = size_ * (0.35f + 0.65f * pr);
+    if (p && p->pressureToOpacity) opacity = opacity_ * (0.35f + 0.65f * pr);
+
+    if (!last_) { stamp(x, y, radius, opacity, 0.f); last_ = {x, y}; return; }
+    auto [lx2, ly2] = *last_;
+    float dx = x - lx2, dy = y - ly2;
+    float dist = std::sqrt(dx*dx + dy*dy);
+    float spacing = std::max(1.f, radius * (p ? p->spacing : 0.25f));
+    int steps = std::max(1, int(std::ceil(dist / spacing)));
+    float angle = dist > 0.001f ? std::atan2(dy, dx) : 0.f;
+    for (int i = 1; i <= steps; ++i) {
+        float t = float(i) / steps;
+        stamp(lx2 + dx * t, ly2 + dy * t, radius, opacity, angle);
+    }
+    last_ = {x, y};
+}
+
+void CanvasEngine::endStroke() { active_ = false; last_.reset(); }
+
+} // namespace utdraw
