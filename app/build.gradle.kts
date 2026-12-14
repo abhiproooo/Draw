@@ -6,13 +6,27 @@ plugins {
 android {
     namespace = "com.utdraw.app"
     compileSdk = 35
+    ndkVersion = "26.3.11579264"
 
     defaultConfig {
         applicationId = "com.utdraw.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-phase1"
+        versionCode = 2
+        versionName = "0.2.0-phase1c"
+        externalNativeBuild {
+            cmake {
+                cppFlags += "-std=c++17"
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     buildTypes {
@@ -34,7 +48,7 @@ android {
     }
 }
 
-// Step 1 APK: pure framework WebView shell (no AndroidX deps).
-// Next step: replace WebView with native GLSurfaceView + JNI into shared/ C++ core.
+// Phase 1C-a APK: native View + JNI into shared/ C++ core (no AndroidX deps).
+// (0.1.0 was the WebView shell; assets/www prototype kept as reference.)
 dependencies {
 }

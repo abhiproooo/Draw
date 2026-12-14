@@ -39,7 +39,7 @@ jobs:
         run: |
           SDKMGR="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
           [ -x "$SDKMGR" ] || SDKMGR="${ANDROID_HOME}/cmdline-tools/16.0/bin/sdkmanager"
-          "$SDKMGR" "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;26.3.11579264"
 
       - name: No banned name / no leaked token in repo
         run: |
@@ -52,6 +52,6 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: ut-draw-phase1-debug
+          name: ut-draw-phase1c-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error

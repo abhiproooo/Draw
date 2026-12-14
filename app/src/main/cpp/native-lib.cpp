@@ -1,0 +1,76 @@
+#include <jni.h>
+#include <mutex>
+#include <vector>
+#include "engine/CanvasEngine.h"
+
+using namespace utdraw;
+
+static std::mutex gMutex;
+static CanvasEngine* gEngine = nullptr;
+static int gW = 960, gH = 640;
+
+static CanvasEngine& engine() {
+    if (!gEngine) gEngine = new CanvasEngine(gW, gH, Rect{120, 80, 720, 480});
+    return *gEngine;
+}
+
+extern "C" {
+
+JNIEXPORT void JNICALL Java_com_utdraw_app_MainActivity_nativeInit(
+        JNIEnv*, jobject, jint w, jint h, jint cx, jint cy, jint cw, jint ch) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    gW = w; gH = h;
+    delete gEngine;
+    gEngine = new CanvasEngine(w, h, Rect{cx, cy, cw, ch});
+}
+
+JNIEXPORT void JNICALL Java_com_utdraw_app_MainActivity_nativeBegin(
+        JNIEnv*, jobject, jint brushId, jint r, jint g, jint b, jfloat sizePx, jfloat opacity) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    engine().beginStroke(static_cast<BrushId>(brushId),
+                         Color{uint8_t(r), uint8_t(g), uint8_t(b), 255}, sizePx, opacity);
+}
+
+JNIEXPORT void JNICALL Java_com_utdraw_app_MainActivity_nativePoint(
+        JNIEnv*, jobject, jfloat x, jfloat y, jfloat pressure) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    engine().addPoint(x, y, pressure);
+}
+
+JNIEXPORT void JNICALL Java_com_utdraw_app_MainActivity_nativeEnd(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    engine().endStroke();
+}
+
+JNIEXPORT void JNICALL Java_com_utdraw_app_MainActivity_nativeClear(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    engine().clearFrame();
+}
+
+// Fills the provided IntArray (w*h ARGB) with surface composited over:
+// grey outside canvas, white inside canvas. Dashed frame drawn by UI layer.
+JNIEXPORT void JNICALL Java_com_utdraw_app_MainActivity_nativeSnapshotInto(
+        JNIEnv* env, jobject, jintArray out) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    CanvasEngine& e = engine();
+    int w = e.frame().width(), h = e.frame().height();
+    jsize need = jsize(w * h);
+    if (env->GetArrayLength(out) < need) return;
+    std::vector<jint> buf(static_cast<size_t>(need));
+    Rect c = e.canvas();
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            bool in = x >= c.x && y >= c.y && x < c.x + c.w && y < c.y + c.h;
+            Color bg = in ? Color{255, 255, 255, 255} : Color{154, 154, 154, 255};
+            Color p = e.frame().pixel(x, y);
+            float a = p.a / 255.f, ia = 1.f - a;
+            int r = int(p.r * a + bg.r * ia + 0.5f);
+            int g = int(p.g * a + bg.g * ia + 0.5f);
+            int b = int(p.b * a + bg.b * ia + 0.5f);
+            buf[size_t(y) * w + x] = jint((0xFF << 24) | (r << 16) | (g << 8) | b);
+        }
+    }
+    env->SetIntArrayRegion(out, 0, need, buf.data());
+}
+
+} // extern "C"
