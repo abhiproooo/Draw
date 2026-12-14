@@ -13,5 +13,5 @@ jobs:
         run: ./build/utdraw_tests
       - name: No banned name / no leaked token in repo
         run: |
-          ! grep -ri "flipa" . --exclude-dir=.git --exclude=ci.yml || { echo "banned name found"; exit 1; }
+          ! grep -ri "fli""pa" . --exclude-dir=.git || { echo "banned name found"; exit 1; }
           ! grep -rE "ghp_[A-Za-z0-9]{20,}" . --exclude-dir=.git || { echo "token-like string found"; exit 1; }
