@@ -83,5 +83,5 @@ An APK release is published after every phase.
    7. Draw outside canvas; export = crop only (1 ✅) · 8. Hold semantics + recursive groups (2) ·
    9. Project-wide undo incl. deleted frames/layers (2+) ·
    10. No banned name / no token in repo — CI-enforced every push ✅
-- [ ] 1C-a Native View + JNI present path (Bitmap snapshot) — in this commit, pending CI/APK
+- [x] 1C-a Native View + JNI present path (Bitmap snapshot) — APK v0.2.0-phase1c (run 49348110519), .so verified for arm64/armv7/x86_64
 - [ ] 1C-b GLSurfaceView texture path (60fps measurement, replaces Bitmap copy if needed)
