@@ -16,6 +16,20 @@ class FrameStore {
 public:
     static constexpr int kTile = 64;
     FrameStore(int width, int height) : w_(width), h_(height) {}
+    // Copy/move must reset the tile pointer cache (pointers belong to the
+    // source container) — matters for JNI undo snapshots of whole frames.
+    FrameStore(const FrameStore& o)
+        : w_(o.w_), h_(o.h_), tiles_(o.tiles_), dirtyTiles_(o.dirtyTiles_) {}
+    FrameStore& operator=(const FrameStore& o) {
+        if (this != &o) { w_=o.w_; h_=o.h_; tiles_=o.tiles_; dirtyTiles_=o.dirtyTiles_; resetCache(); }
+        return *this;
+    }
+    FrameStore(FrameStore&& o) noexcept
+        : w_(o.w_), h_(o.h_), tiles_(std::move(o.tiles_)), dirtyTiles_(std::move(o.dirtyTiles_)) { o.resetCache(); }
+    FrameStore& operator=(FrameStore&& o) noexcept {
+        if (this != &o) { w_=o.w_; h_=o.h_; tiles_=std::move(o.tiles_); dirtyTiles_=std::move(o.dirtyTiles_); o.resetCache(); }
+        return *this;
+    }
 
     int width() const { return w_; }
     int height() const { return h_; }
@@ -35,9 +49,15 @@ private:
     Tile& tileFor(int x, int y, bool create);
     const Tile* tileFor(int x, int y) const;
 
+    void resetCache() const { lastValid_ = false; lastTile_ = nullptr; }
     int w_, h_;
     std::unordered_map<int64_t, Tile> tiles_;
     std::unordered_map<int64_t, char> dirtyTiles_;
+    // Single-entry tile cache: sequential pixel access (row scans, dab
+    // stamps) mostly hits one tile, avoiding a hash lookup per pixel.
+    mutable bool lastValid_ = false;
+    mutable int64_t lastKey_ = 0;
+    mutable Tile* lastTile_ = nullptr;
 };
 
 } // namespace utdraw

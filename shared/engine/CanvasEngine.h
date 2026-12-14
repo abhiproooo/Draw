@@ -36,12 +36,18 @@ public:
     void endStroke();
     bool strokeActive() const { return active_; }
 
+    // Dirty-region present (Phase 1C-a.1 lag fix): returns the union of
+    // areas stamped since the last call, expanded by `margin` and clamped
+    // to the surface, then clears it. Full surface if nothing stamped.
+    Rect consumeDirtyRect(int margin);
+    void setFrame(FrameStore f); // JNI undo restore
+
     // Export crop helper: pixel at canvas coords (0,0 = canvas top-left).
     Color exportPixel(int cx, int cy) const {
         if (cx < 0 || cy < 0 || cx >= canvas_.w || cy >= canvas_.h) return {};
         return frame_.pixel(canvas_.x + cx, canvas_.y + cy);
     }
-    void clearFrame() { frame_.clear(); }
+    void clearFrame() { frame_.clear(); dirty_ = Rect{0, 0, frame_.width(), frame_.height()}; }
 
 private:
     void stamp(float cx, float cy, float radius, float opacity, float angle);
@@ -53,7 +59,9 @@ private:
     BrushId brush_ = BrushId::PencilHB;
     Color color_{0, 0, 0, 255};
     float size_ = 4.f, opacity_ = 1.f;
+    float smoothedPressure_ = -1.f; // <0 = unset; lerped per point (jitter fix)
     std::optional<std::pair<float,float>> last_;
+    std::optional<Rect> dirty_;     // union of stamped bounds since last present
 };
 
 } // namespace utdraw

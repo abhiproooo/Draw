@@ -12,8 +12,8 @@ android {
         applicationId = "com.utdraw.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0-phase1c"
+        versionCode = 3
+        versionName = "0.2.1-phase1c1"
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"

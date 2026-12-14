@@ -4,13 +4,19 @@
 namespace utdraw {
 
 const FrameStore::Tile* FrameStore::tileFor(int x, int y) const {
-    auto it = tiles_.find(tileKey(x / kTile, y / kTile));
-    return it == tiles_.end() ? nullptr : &it->second;
+    int64_t k = tileKey(x / kTile, y / kTile);
+    if (lastValid_ && lastKey_ == k) return lastTile_;
+    auto it = tiles_.find(k);
+    if (it == tiles_.end()) { lastValid_ = false; lastTile_ = nullptr; return nullptr; }
+    lastKey_ = k; lastTile_ = const_cast<Tile*>(&it->second); lastValid_ = true;
+    return lastTile_;
 }
 FrameStore::Tile& FrameStore::tileFor(int x, int y, bool /*create*/) {
     int64_t k = tileKey(x / kTile, y / kTile);
+    if (lastValid_ && lastKey_ == k && lastTile_) return *lastTile_;
     auto [it, inserted] = tiles_.try_emplace(k);
     if (inserted) it->second.px.assign(size_t(kTile) * kTile * 4, 0);
+    lastKey_ = k; lastTile_ = &it->second; lastValid_ = true;
     return it->second;
 }
 
@@ -40,6 +46,6 @@ Color FrameStore::pixel(int x, int y) const {
     size_t i = (size_t(y % kTile) * kTile + (x % kTile)) * 4;
     return {t->px[i], t->px[i+1], t->px[i+2], t->px[i+3]};
 }
-void FrameStore::clear() { tiles_.clear(); dirtyTiles_.clear(); }
+void FrameStore::clear() { tiles_.clear(); dirtyTiles_.clear(); resetCache(); }
 
 } // namespace utdraw

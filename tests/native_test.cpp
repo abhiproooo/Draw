@@ -80,6 +80,28 @@ int main() {
     for (int y=-4;y<=4;++y) for (int x=-4;x<=4;++x){ float v=cr.sample(x,y); mn=v<mn?v:mn; mx=v>mx?v:mx; }
     assert(mx > mn);
 
+    // Dirty rect: a small stroke dirties only its neighbourhood, not the
+    // whole 200x200 surface (this is the 1C-a.1 present-path lag fix).
+    {
+        CanvasEngine d(200, 200, canvas);
+        Rect full = d.consumeDirtyRect(0); // nothing stamped yet -> full
+        assert(full.w == 200 && full.h == 200);
+        d.beginStroke(BrushId::Brush, {0,0,0,255}, 4, 1.f);
+        d.addPoint(100, 100); d.endStroke();
+        Rect r = d.consumeDirtyRect(2);
+        assert(r.w > 0 && r.w < 60 && r.h > 0 && r.h < 60);
+        assert(r.x <= 100 && 100 < r.x + r.w);
+    }
+    // Frame copy independence (JNI undo snapshots rely on this):
+    // modifying a copy must not disturb the original (tile pointer cache).
+    {
+        FrameStore a(128, 128); a.blendPixel(70, 70, {255,0,0,255}, 1.f);
+        FrameStore b = a; b.blendPixel(70, 70, {0,0,0,255}, 1.f); b.blendPixel(5, 5, {0,255,0,255}, 1.f);
+        assert(a.pixel(70,70).r == 255);
+        assert(a.pixel(5,5).a == 0);
+        assert(b.pixel(70,70).r == 0 && b.pixel(5,5).g == 255);
+    }
+
     std::printf("ALL PHASE-1 TESTS PASSED (brushes=%zu functional=%d)\n",
                 allBrushPresets().size(), functional);
     return 0;

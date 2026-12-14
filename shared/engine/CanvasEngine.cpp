@@ -11,7 +11,23 @@ void CanvasEngine::beginStroke(BrushId brush, Color color, float sizePx, float o
     brush_ = brush; color_ = color;
     size_ = std::max(0.5f, sizePx);
     opacity_ = std::clamp(opacity, 0.f, 1.f);
-    active_ = true; last_.reset();
+    active_ = true; last_.reset(); smoothedPressure_ = -1.f;
+}
+
+Rect CanvasEngine::consumeDirtyRect(int margin) {
+    Rect full{0, 0, frame_.width(), frame_.height()};
+    if (!dirty_) return full;
+    Rect d = *dirty_; dirty_.reset();
+    d.x -= margin; d.y -= margin; d.w += 2 * margin; d.h += 2 * margin;
+    int x1 = std::max(0, d.x), y1 = std::max(0, d.y);
+    int x2 = std::min(full.w, d.x + d.w), y2 = std::min(full.h, d.y + d.h);
+    if (x2 <= x1 || y2 <= y1) return Rect{x1, y1, 0, 0};
+    return Rect{x1, y1, x2 - x1, y2 - y1};
+}
+
+void CanvasEngine::setFrame(FrameStore f) {
+    frame_ = std::move(f);
+    dirty_ = Rect{0, 0, frame_.width(), frame_.height()};
 }
 
 void CanvasEngine::stamp(float cx, float cy, float radius, float opacity, float angle) {
@@ -20,6 +36,16 @@ void CanvasEngine::stamp(float cx, float cy, float radius, float opacity, float 
     const DabMask& m = dabs_.get(brush_, radius, opacity, hardness, angle);
     int ix = int(std::round(cx)), iy = int(std::round(cy));
     int r = m.radius;
+    {   // expand dirty union by dab bounds
+        Rect b{ix - r, iy - r, 2 * r + 1, 2 * r + 1};
+        if (!dirty_) dirty_ = b;
+        else {
+            int x1 = std::min(dirty_->x, b.x), y1 = std::min(dirty_->y, b.y);
+            int x2 = std::max(dirty_->x + dirty_->w, b.x + b.w);
+            int y2 = std::max(dirty_->y + dirty_->h, b.y + b.h);
+            dirty_ = Rect{x1, y1, x2 - x1, y2 - y1};
+        }
+    }
     for (int dy = -r; dy <= r; ++dy)
         for (int dx = -r; dx <= r; ++dx) {
             float a = m.sample(dx, dy);
@@ -30,7 +56,13 @@ void CanvasEngine::stamp(float cx, float cy, float radius, float opacity, float 
 void CanvasEngine::addPoint(float x, float y, float pressure) {
     if (!active_) return;
     const BrushPreset* p = brushPreset(brush_);
-    float pr = (pressure > 0.f) ? std::clamp(pressure, 0.f, 1.f) : 1.f;
+    float prRaw = (pressure > 0.f) ? std::clamp(pressure, 0.f, 1.f) : 1.f;
+    // Smooth pressure across points: raw touch pressure jitters badly
+    // and made stroke width wobble (stylus callers pass real pressure;
+    // finger callers pass 1.0 from Kotlin and are unaffected).
+    smoothedPressure_ = (smoothedPressure_ < 0.f) ? prRaw
+                        : smoothedPressure_ + (prRaw - smoothedPressure_) * 0.35f;
+    float pr = smoothedPressure_;
     float radius = size_;
     float opacity = opacity_;
     if (p && p->pressureToSize) radius = size_ * (0.35f + 0.65f * pr);
