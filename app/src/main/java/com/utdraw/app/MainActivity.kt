@@ -58,8 +58,10 @@ class MainActivity : Activity() {
                 dirty = true
             }
             if (dirty) {
-                nativeSnapshotInto(pixels!!)
-                bmp!!.setPixels(pixels, 0, 960, 0, 0, 960, 640)
+                val px = pixels!!
+                val b = bmp!!
+                nativeSnapshotInto(px)
+                b.setPixels(px, 0, 960, 0, 0, 960, 640)
                 dirty = false
             }
             canvas.drawBitmap(bmp!!, null, android.graphics.Rect(0, 0, width, height), null)
