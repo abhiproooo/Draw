@@ -66,7 +66,7 @@ An APK release is published after every phase.
 
 - [x] 2A Unified timeline model + recursive groups + hold/repeat resolve + project undo log (C++, tests green both modes) — this commit
 - [x] 2B Frame store per keyframe (`Animation`) + playback engine (fps/loop/clamp) + onion skin compositing (red/green, skip+loop, mobile caps) — tests green both modes
-- [ ] 2C App wiring: frame strip UI (add/duplicate/delete frames), playback controls; APK release
+- [x] 2C App wiring: frame strip (add/select/delete), prev/next, Play/Pause @12fps, onion toggle; APK v0.4.0-phase2 — pending user device check
 
 - [ ] `TimelineRow[]` in display order; a row is a **layer row** or an **audio row**
       (audio rows may sit *between* layer rows)

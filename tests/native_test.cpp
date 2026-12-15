@@ -228,6 +228,20 @@ int main() {
         auto imgS = OnionSkinRenderer::composite(anim, 0, skip2);     // next shown = frame idx2, not idx1
         assert(px(imgS, 10, 10).a == 0 && px(imgS, 20, 20).g > 0);
 
+        // Region composite + live-editor override (2C present path):
+        // region must match the same pixels of the full composite, and an
+        // unsaved override pixel must appear untinted on top.
+        {
+            auto reg = OnionSkinRenderer::compositeRegion(anim, 1, s, nullptr, 4, 4, 4, 2);
+            assert(reg.size() == 8u);
+            // region origin (4,4): prev-frame red pixel at (5,5) -> reg idx (1,1)
+            assert(reg[size_t(1) * 4 + 1].r > 0 && reg[size_t(1) * 4 + 1].g == 0);
+            FrameStore live = mkFrame(6, 4, {255, 255, 255, 255}); // not saved in anim
+            auto reg2 = OnionSkinRenderer::compositeRegion(anim, 1, s, &live, 4, 4, 4, 2);
+            auto wp = reg2[size_t(0) * 4 + 2]; // (6,4)
+            assert(wp.r == 255 && wp.g == 255 && wp.b == 255);
+        }
+
         OnionSettings caps; caps.framesBefore = 9; caps.framesAfter = -2; caps.skipping = 0;
         caps.beforeOpacity = 2.f; caps.clampToMobileCaps();
         assert(caps.framesBefore == 3 && caps.framesAfter == 0 && caps.skipping == 1 && caps.beforeOpacity == 1.f);

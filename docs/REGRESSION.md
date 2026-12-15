@@ -25,7 +25,8 @@ after install. Add rows as phases land; never delete rows, only mark them.
 
 | Unified timeline model (hold/group/nested/audio-between-layers) + project undo log | 0.4.0-phase2 (in progress, 2A) | ✅ resolve/group/nested/undo-order tests | ☐ device when UI lands (2C) |
 
-| Playback resolve (fps/loop/clamp) + onion composite (red prev/green next, skip, loop) | 0.4.0-phase2 (in progress, 2B) | ✅ playback/onion tests | ☐ device when UI lands (2C) |
+| Playback (Play/Pause @12fps, looping) + onion toggle (red prev/green next) + frame strip add/select/delete | 0.4.0-phase2 (2C) | ✅ playback/onion tests | ☐ device: draw F1, +Frame draw F2, onion shows neighbours, Play loops both |
+| All pre-2C features (brushes/size/opacity/colour/undo/clear/stylus/outside/toolbar) | 0.1.0–0.3.0 | ✅ tests in both modes | ☐ recheck on 0.4.0 device pass |
 
 ## Per-release gate
 

@@ -14,6 +14,9 @@ add_library(utdraw_native SHARED
     "${UT_SHARED}/engine/CanvasEngine.cpp"
     "${UT_SHARED}/brush/BrushPresets.cpp"
     "${UT_SHARED}/brush/DabGenerator.cpp"
+    "${UT_SHARED}/model/UnifiedTimeline.cpp"
+    "${UT_SHARED}/engine/PlaybackEngine.cpp"
+    "${UT_SHARED}/engine/OnionSkin.cpp"
 )
 target_include_directories(utdraw_native PRIVATE "${UT_SHARED}")
 target_compile_definitions(utdraw_native PRIVATE)

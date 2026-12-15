@@ -23,22 +23,24 @@ Color tinted(Color p, bool isPrev, bool colored) {
     return isPrev ? Color{lum, 0, 0, p.a} : Color{0, lum, 0, p.a};
 }
 
-float fadeForDistance(int dist) { // dist 1 = strongest (1.0), then 0.75, 0.5...
+float fadeForDistance(int dist) {
     return dist <= 1 ? 1.f : std::max(0.25f, 1.f - 0.25f * float(dist - 1));
 }
 
 } // namespace
 
-std::vector<Color> OnionSkinRenderer::composite(const Animation& anim, int currentFrame,
-                                                 OnionSettings settings) {
+std::vector<Color> OnionSkinRenderer::compositeRegion(const Animation& anim, int currentFrame,
+                                                      OnionSettings settings,
+                                                      const FrameStore* currentOverride,
+                                                      int rx, int ry, int rw, int rh) {
     settings.clampToMobileCaps();
-    int w = anim.surfaceWidth(), h = anim.surfaceHeight();
-    if (w <= 0 || h <= 0) return {};
-    std::vector<Color> out(size_t(w) * h, Color{0, 0, 0, 0});
+    if (rw <= 0 || rh <= 0) return {};
+    std::vector<Color> out(size_t(rw) * rh, Color{0, 0, 0, 0});
     int total = anim.totalFrames();
-    if (total <= 0) return out;
+    if (total <= 0 && !currentOverride) return out;
 
     auto wrapIndex = [&](int idx, bool& ok) {
+        if (total <= 0) { ok = false; return 0; }
         if (settings.looping) {
             ok = true;
             int m = idx % total; return m < 0 ? m + total : m;
@@ -47,16 +49,18 @@ std::vector<Color> OnionSkinRenderer::composite(const Animation& anim, int curre
         return idx;
     };
 
-    auto paintLayer = [&](int frameIdx, bool isPrev, float opacity, bool applyTint) {
-        const FrameStore* f = anim.payloadAt(frameIdx);
+    auto paintRegion = [&](const FrameStore* f, bool isPrev, float opacity, bool applyTint) {
         if (!f) return;
-        for (int y = 0; y < h; ++y)
-            for (int x = 0; x < w; ++x) {
-                Color p = f->pixel(x, y);
+        for (int y = 0; y < rh; ++y)
+            for (int x = 0; x < rw; ++x) {
+                Color p = f->pixel(rx + x, ry + y);
                 if (p.a == 0) continue;
                 Color src = applyTint ? tinted(p, isPrev, settings.colored) : p;
-                blendOver(out[size_t(y) * w + x], src, opacity);
+                blendOver(out[size_t(y) * rw + x], src, opacity);
             }
+    };
+    auto paintLayer = [&](int frameIdx, bool isPrev, float opacity, bool applyTint) {
+        paintRegion(anim.payloadAt(frameIdx), isPrev, opacity, applyTint);
     };
 
     if (settings.enabled) {
@@ -69,8 +73,15 @@ std::vector<Color> OnionSkinRenderer::composite(const Animation& anim, int curre
             if (ok) paintLayer(idx, true, settings.beforeOpacity * fadeForDistance(d), true);
         }
     }
-    paintLayer(currentFrame, false, 1.f, false); // current frame, untinted, on top
+    if (currentOverride) paintRegion(currentOverride, false, 1.f, false);
+    else paintLayer(currentFrame, false, 1.f, false);
     return out;
+}
+
+std::vector<Color> OnionSkinRenderer::composite(const Animation& anim, int currentFrame,
+                                                 OnionSettings settings) {
+    return compositeRegion(anim, currentFrame, settings, nullptr,
+                           0, 0, anim.surfaceWidth(), anim.surfaceHeight());
 }
 
 } // namespace utdraw

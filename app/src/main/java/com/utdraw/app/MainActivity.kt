@@ -44,12 +44,87 @@ class MainActivity : Activity() {
     external fun nativeSnapshotRegion(out: IntArray, x: Int, y: Int, w: Int, h: Int)
     external fun nativeSnapshotRegionRGBA(out: ByteArray, x: Int, y: Int, w: Int, h: Int)
     external fun nativeConsumeDirty(margin: Int): IntArray
+    external fun nativeFrameCount(): Int
+    external fun nativeCurrentFrame(): Int
+    external fun nativeAddFrame()
+    external fun nativeSelectFrame(idx: Int)
+    external fun nativeDeleteFrame()
+    external fun nativeSetOnionEnabled(on: Boolean)
+    external fun nativeBeginPlayback()
+    external fun nativeShowFrame(frame: Int)
+    external fun nativeEndPlayback()
 
     private var brushId = 5 // Brush (BrushId ordinal in BrushPresets.h)
     private var brushSize = 8f
     private var brushOpacity = 1f
     private var currentColor = 0xFF222222.toInt()
     private var drawView: DrawingGLView? = null
+    // Phase 2C playback/timeline state
+    private var isPlaying = false
+    private var onionOn = true
+    private var playhead = 0
+    private val playHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var playRunnable: Runnable? = null
+    private var stripLayout: LinearLayout? = null
+    private var playBtn: Button? = null
+
+    private fun refreshFrameStrip() {
+        val strip = stripLayout ?: return
+        strip.removeAllViews()
+        val count = nativeFrameCount()
+        val current = nativeCurrentFrame()
+        for (i in 0 until count) {
+            val idx = i
+            val b = Button(this).apply {
+                text = "F${i + 1}"; textSize = 11f
+                setBackgroundColor(if (i == current) 0xFFFFB020.toInt() else 0xFF4A4A58.toInt())
+                setOnClickListener {
+                    if (isPlaying) return@setOnClickListener
+                    nativeSelectFrame(idx)
+                    refreshFrameStrip()
+                    drawView?.markPresented(full = true)
+                }
+            }
+            strip.addView(b)
+        }
+    }
+
+    private fun startPlayback() {
+        if (isPlaying) return
+        isPlaying = true
+        playBtn?.text = "⏸ Pause"
+        nativeBeginPlayback()
+        playhead = nativeCurrentFrame()
+        nativeShowFrame(playhead)
+        drawView?.markPresented(full = true)
+        val r = object : Runnable {
+            override fun run() {
+                if (!isPlaying) return
+                val count = nativeFrameCount().coerceAtLeast(1)
+                playhead = (playhead + 1) % count
+                nativeShowFrame(playhead)
+                drawView?.markPresented(full = true)
+                playHandler.postDelayed(this, 1000L / 12L) // project FPS (2C: fixed 12)
+            }
+        }
+        playRunnable = r
+        playHandler.postDelayed(r, 1000L / 12L)
+    }
+
+    private fun stopPlayback() {
+        if (!isPlaying) return
+        isPlaying = false
+        playRunnable?.let { playHandler.removeCallbacks(it) }
+        nativeEndPlayback()
+        playBtn?.text = "▶ Play"
+        refreshFrameStrip()
+        drawView?.markPresented(full = true)
+    }
+
+    override fun onDestroy() {
+        playHandler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
 
     inner class DrawingGLView : GLSurfaceView(this@MainActivity) {
         @Volatile var needFull = true
@@ -70,6 +145,7 @@ class MainActivity : Activity() {
             if (e.getToolType(index) == MotionEvent.TOOL_TYPE_STYLUS) e.getPressure(index) else 1f
 
         override fun onTouchEvent(e: MotionEvent): Boolean {
+            if (isPlaying) return false // editing locked during playback (2C)
             val sx = 960f / width.coerceAtLeast(1)
             val sy = 640f / height.coerceAtLeast(1)
             when (e.actionMasked) {
@@ -234,11 +310,11 @@ class MainActivity : Activity() {
         }
         val undoBtn = Button(this).apply {
             text = "Undo"; textSize = 11f
-            setOnClickListener { nativeUndo(); drawView?.markPresented(full = true) }
+            setOnClickListener { if (!isPlaying) { nativeUndo(); drawView?.markPresented(full = true) } }
         }
         val clearBtn = Button(this).apply {
             text = "Clear"; textSize = 11f
-            setOnClickListener { nativeClear(); drawView?.markPresented(full = true) }
+            setOnClickListener { if (!isPlaying) { nativeClear(); drawView?.markPresented(full = true) } }
         }
         brushRow.addView(undoBtn); brushRow.addView(clearBtn)
         root.addView(HorizontalScrollView(this).apply { addView(brushRow) })
@@ -303,6 +379,64 @@ class MainActivity : Activity() {
             colorRow.addView(db)
         }
         root.addView(HorizontalScrollView(this).apply { addView(colorRow) })
+
+        // Phase 2C timeline controls + frame strip (previous controls unchanged above)
+        val prevBtn = Button(this).apply {
+            text = "◀"; textSize = 12f
+            setOnClickListener {
+                if (isPlaying) return@setOnClickListener
+                val t = (nativeCurrentFrame() - 1).coerceAtLeast(0)
+                nativeSelectFrame(t); refreshFrameStrip(); drawView?.markPresented(full = true)
+            }
+        }
+        val playButton = Button(this).apply {
+            text = "▶ Play"; textSize = 12f
+            setOnClickListener { if (isPlaying) stopPlayback() else startPlayback() }
+        }
+        playBtn = playButton
+        val nextBtn = Button(this).apply {
+            text = "▶|"; textSize = 12f
+            setOnClickListener {
+                if (isPlaying) return@setOnClickListener
+                val t = (nativeCurrentFrame() + 1).coerceAtMost(nativeFrameCount() - 1)
+                nativeSelectFrame(t); refreshFrameStrip(); drawView?.markPresented(full = true)
+            }
+        }
+        val addBtn = Button(this).apply {
+            text = "+ Frame"; textSize = 12f
+            setOnClickListener {
+                if (isPlaying) return@setOnClickListener
+                nativeAddFrame(); refreshFrameStrip(); drawView?.markPresented(full = true)
+            }
+        }
+        val delBtn = Button(this).apply {
+            text = "Delete"; textSize = 12f
+            setOnClickListener {
+                if (isPlaying) return@setOnClickListener
+                nativeDeleteFrame(); refreshFrameStrip(); drawView?.markPresented(full = true)
+            }
+        }
+        val onionBtn = Button(this).apply {
+            text = "Onion: On"; textSize = 12f
+            setBackgroundColor(0xFFFFB020.toInt())
+            setOnClickListener {
+                if (isPlaying) return@setOnClickListener
+                onionOn = !onionOn
+                nativeSetOnionEnabled(onionOn)
+                text = if (onionOn) "Onion: On" else "Onion: Off"
+                setBackgroundColor(if (onionOn) 0xFFFFB020.toInt() else 0xFF4A4A58.toInt())
+                drawView?.markPresented(full = true)
+            }
+        }
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(prevBtn); addView(playButton); addView(nextBtn); addView(addBtn); addView(delBtn); addView(onionBtn)
+        })
+        stripLayout = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(HorizontalScrollView(this).apply {
+            addView(stripLayout)
+            post { refreshFrameStrip() }
+        })
 
         drawView = DrawingGLView()
         root.addView(drawView, LinearLayout.LayoutParams(-1, 0, 1f))

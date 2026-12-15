@@ -32,6 +32,14 @@ class OnionSkinRenderer {
 public:
     static std::vector<Color> composite(const Animation& anim, int currentFrame,
                                         OnionSettings settings);
+
+    // Region variant for present paths: composites only (rx,ry,rw,rh).
+    // `currentOverride` (e.g. the live editor frame, not yet saved into
+    // the Animation) is painted untinted on top when non-null.
+    static std::vector<Color> compositeRegion(const Animation& anim, int currentFrame,
+                                              OnionSettings settings,
+                                              const FrameStore* currentOverride,
+                                              int rx, int ry, int rw, int rh);
 };
 
 } // namespace utdraw
