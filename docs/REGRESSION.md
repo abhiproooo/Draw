@@ -21,7 +21,9 @@ after install. Add rows as phases land; never delete rows, only mark them.
 | Native JNI core in APK (.so arm64/armv7/x86_64) | 0.2.0 | ✅ CI builds both fallback + Skia | ✅ APK contents verified each release |
 | All controls reachable (scrollable toolbar) | 0.2.1 | — (UI) | ☐ Pixel/Undo/Clear visible on small screens |
 
-| GL present path (texture quad, dirty sub-upload) | 0.3.0-phase1cb | ✅ compositePixel test | ☐ device: strokes smooth, image upright, border dashed |
+| GL present path (texture quad, dirty sub-upload) | 0.3.0-phase1cb | ✅ compositePixel test | ✅ device: user-verified all well (upright, smooth, dashed frame) |
+
+| Unified timeline model (hold/group/nested/audio-between-layers) + project undo log | 0.4.0-phase2 (in progress, 2A) | ✅ resolve/group/nested/undo-order tests | ☐ device when UI lands (2C) |
 
 ## Per-release gate
 

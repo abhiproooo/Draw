@@ -64,6 +64,10 @@ An APK release is published after every phase.
 
 ## Phase 2 detail (unified model — the architecture-critical phase)
 
+- [x] 2A Unified timeline model + recursive groups + hold/repeat resolve + project undo log (C++, tests green both modes) — this commit
+- [ ] 2B Frame store per keyframe + playback engine (resolve at fps, loop) + onion skin compositing (red/green)
+- [ ] 2C App wiring: frame strip UI (add/duplicate/delete frames), playback controls; APK release
+
 - [ ] `TimelineRow[]` in display order; a row is a **layer row** or an **audio row**
       (audio rows may sit *between* layer rows)
 - [ ] Row items: `Keyframe{startFrame, holdUntil}`, `ImageItem`, `VideoItem{+audio}`,

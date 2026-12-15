@@ -1,6 +1,8 @@
 #include "engine/CanvasEngine.h"
 #include "engine/SkiaCanvas.h"
 #include "brush/DabGenerator.h"
+#include "model/UnifiedTimeline.h"
+#include "model/ProjectUndo.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -111,6 +113,65 @@ int main() {
         c.addPoint(100,100); c.endStroke();
         Color px = c.compositePixel(100,100);
         assert(px.r > 200 && px.g < 200 && px.a == 255);  // pinkish blend over white
+    }
+
+    // ---- Phase 2A: unified timeline model ----
+    {
+        using NK = ItemKind;
+        // Hold semantics: keyframe asset 7 held for 3 frames, then asset 8
+        Node seq1 = Node::makeItem(NK::Keyframe, 7, 3);
+        auto r0 = resolveInSequence({seq1, Node::makeItem(NK::Keyframe, 8, 2)}, 0);
+        auto r2 = resolveInSequence({seq1, Node::makeItem(NK::Keyframe, 8, 2)}, 2);
+        auto r3 = resolveInSequence({seq1, Node::makeItem(NK::Keyframe, 8, 2)}, 3);
+        assert(r0 && r0->item->assetId == 7 && r0->localTime == 0);
+        assert(r2 && r2->item->assetId == 7 && r2->localTime == 2); // still held
+        assert(r3 && r3->item->assetId == 8);
+        assert(seq1.item.holdUntil() == 3);
+
+        // Group repeat/loop: [A(2) B(1)] x3 = 9 frames, then C
+        Node grp = Node::makeGroup({Node::makeItem(NK::Keyframe, 1, 2),
+                                    Node::makeItem(NK::Keyframe, 2, 1)}, 3);
+        std::vector<Node> seq{grp, Node::makeItem(NK::Image, 9, 1)};
+        assert(expandedDuration(grp) == 9);
+        auto g0 = resolveInSequence(seq, 0); assert(g0 && g0->item->assetId == 1 && g0->groupCycle == 0);
+        auto g2 = resolveInSequence(seq, 2); assert(g2 && g2->item->assetId == 2);
+        auto g3 = resolveInSequence(seq, 3); assert(g3 && g3->item->assetId == 1 && g3->groupCycle == 1); // looped
+        auto g8 = resolveInSequence(seq, 8); assert(g8 && g8->item->assetId == 2 && g8->groupCycle == 2);
+        auto g9 = resolveInSequence(seq, 9); assert(g9 && g9->item->assetId == 9);
+
+        // Nested groups: inner [X(1) Y(1)]x2 inside outer [inner, Z(2)]x2
+        Node inner = Node::makeGroup({Node::makeItem(NK::Keyframe, 21, 1),
+                                      Node::makeItem(NK::Keyframe, 22, 1)}, 2);
+        Node outer = Node::makeGroup({inner, Node::makeItem(NK::Keyframe, 23, 2)}, 2);
+        std::vector<Node> oseq{outer};
+        assert(expandedDuration(outer) == 12);
+        auto n2 = resolveInSequence(oseq, 2); assert(n2 && n2->item->assetId == 21); // inner cycle 2
+        auto n4 = resolveInSequence(oseq, 4); assert(n4 && n4->item->assetId == 23);
+        auto n6 = resolveInSequence(oseq, 6); assert(n6 && n6->item->assetId == 21); // outer cycle 2
+        auto n11 = resolveInSequence(oseq, 11); assert(n11 && n11->item->assetId == 23);
+
+        // Rows: audio row BETWEEN layer rows; video keeps its audio flag
+        TimelineRow layer1{TimelineRow::Kind::Layer, 1, {Node::makeItem(NK::Keyframe, 1, 4)}};
+        TimelineRow audio {TimelineRow::Kind::Audio, 2, {Node::makeItem(NK::Audio, 55, 6)}};
+        TimelineRow layer2{TimelineRow::Kind::Layer, 3, {Node::makeItem(NK::Video, 77, 5, true)}};
+        UnifiedTimeline tl; tl.rows = {layer1, audio, layer2};
+        assert(tl.rows[1].kind == TimelineRow::Kind::Audio); // audio between layers
+        assert(tl.totalFrames() == 6);
+        auto ar = tl.rows[1].resolve(3); assert(ar && ar->item->kind == NK::Audio && ar->item->assetId == 55);
+        auto vr = tl.rows[2].resolve(0); assert(vr && vr->item->audioIncluded);
+
+        // Project undo: global op order across layers/frames
+        ProjectUndoLog undo(10);
+        FrameStore f1(32, 32); f1.blendPixel(3, 3, {255,0,0,255}, 1.f);
+        FrameStore f2(32, 32); f2.blendPixel(4, 4, {0,0,255,255}, 1.f);
+        int64_t s1 = undo.push("stroke layer1", 1, f1);
+        int64_t s2 = undo.push("delete frame layer2", 2, f2);
+        int64_t s3 = undo.push("delete layer 2", 2, f2);
+        assert(s1 < s2 && s2 < s3 && undo.size() == 3);
+        auto u3 = undo.undo(); assert(u3 && u3->label == "delete layer 2" && u3->seq == s3);
+        auto u2 = undo.undo(); assert(u2 && u2->layerId == 2 && u2->frameSnapshot.pixel(4,4).b == 255);
+        auto u1 = undo.undo(); assert(u1 && u1->frameSnapshot.pixel(3,3).r == 255);
+        assert(!undo.undo().has_value());
     }
 
     std::printf("ALL PHASE-1 TESTS PASSED (brushes=%zu functional=%d)\n",
