@@ -102,6 +102,17 @@ int main() {
         assert(b.pixel(70,70).r == 0 && b.pixel(5,5).g == 255);
     }
 
+    // compositePixel: empty inside = white, empty outside = grey, painted blends
+    {
+        CanvasEngine c(200, 200, canvas);
+        assert(c.compositePixel(100,100).r == 255);       // inside, empty
+        assert(c.compositePixel(10,10).r == 154);         // outside, empty
+        c.beginStroke(BrushId::Brush, {255,0,0,128}, 4, 1.f);
+        c.addPoint(100,100); c.endStroke();
+        Color px = c.compositePixel(100,100);
+        assert(px.r > 200 && px.g < 200 && px.a == 255);  // pinkish blend over white
+    }
+
     std::printf("ALL PHASE-1 TESTS PASSED (brushes=%zu functional=%d)\n",
                 allBrushPresets().size(), functional);
     return 0;

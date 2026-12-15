@@ -100,6 +100,30 @@ JNIEXPORT void JNICALL Java_com_utdraw_app_MainActivity_nativeSnapshotRegion(
     env->SetIntArrayRegion(out, 0, jint(buf.size()), buf.data());
 }
 
+// Phase 1C-b GL path: compact w*h*4 RGBA bytes for glTexSubImage2D.
+// Dashed orange canvas border is baked into the snapshot (it is present
+// chrome, not frame data) so the GL quad needs no line rendering.
+JNIEXPORT void JNICALL Java_com_utdraw_app_MainActivity_nativeSnapshotRegionRGBA(
+        JNIEnv* env, jobject, jbyteArray out, jint rx, jint ry, jint rw, jint rh) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    CanvasEngine& e = engine();
+    if (rw <= 0 || rh <= 0 || env->GetArrayLength(out) < rw * rh * 4) return;
+    std::vector<uint8_t> buf(static_cast<size_t>(rw) * rh * 4);
+    Rect c = e.canvas();
+    for (int y = 0; y < rh; ++y) {
+        for (int x = 0; x < rw; ++x) {
+            int sx = rx + x, sy = ry + y;
+            Color p = e.compositePixel(sx, sy);
+            bool onBorder = (sx >= c.x && sx < c.x + c.w && sy >= c.y && sy < c.y + c.h) &&
+                            (sx == c.x || sx == c.x + c.w - 1 || sy == c.y || sy == c.y + c.h - 1);
+            if (onBorder && ((sx + sy) / 10) % 2 == 0) p = Color{255, 112, 67, 255};
+            size_t i = (size_t(y) * rw + x) * 4;
+            buf[i] = p.r; buf[i+1] = p.g; buf[i+2] = p.b; buf[i+3] = 255;
+        }
+    }
+    env->SetByteArrayRegion(out, 0, jsize(buf.size()), reinterpret_cast<jbyte*>(buf.data()));
+}
+
 // Fills the provided IntArray (w*h ARGB) with surface composited over:
 // grey outside canvas, white inside canvas. Dashed frame drawn by UI layer.
 JNIEXPORT void JNICALL Java_com_utdraw_app_MainActivity_nativeSnapshotInto(

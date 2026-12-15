@@ -27,6 +27,9 @@ public:
     FrameStore& frame() { return frame_; }
     Color background() const { return background_; }
     Color sample(int x, int y) const { return frame_.pixel(x, y); } // eyedropper (Phase 5 UI)
+    // Surface pixel composited over the present background (white inside
+    // canvas, grey outside). Used by every present path (Bitmap/GL).
+    Color compositePixel(int x, int y) const;
 
     // Stroke lifecycle. Live points stamp dabs into an overlay immediately
     // for latency; endStroke() commits (here: straight into the frame,

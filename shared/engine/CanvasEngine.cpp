@@ -25,6 +25,15 @@ Rect CanvasEngine::consumeDirtyRect(int margin) {
     return Rect{x1, y1, x2 - x1, y2 - y1};
 }
 
+Color CanvasEngine::compositePixel(int x, int y) const {
+    Color bg = insideCanvas(x, y) ? Color{255, 255, 255, 255} : Color{154, 154, 154, 255};
+    Color p = frame_.pixel(x, y);
+    float a = p.a / 255.f, ia = 1.f - a;
+    return {uint8_t(p.r * a + bg.r * ia + 0.5f),
+            uint8_t(p.g * a + bg.g * ia + 0.5f),
+            uint8_t(p.b * a + bg.b * ia + 0.5f), 255};
+}
+
 void CanvasEngine::setFrame(FrameStore f) {
     frame_ = std::move(f);
     dirty_ = Rect{0, 0, frame_.width(), frame_.height()};

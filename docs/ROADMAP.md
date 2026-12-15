@@ -85,4 +85,4 @@ An APK release is published after every phase.
    10. No banned name / no token in repo — CI-enforced every push ✅
 - [x] 1C-a Native View + JNI present path (Bitmap snapshot) — APK v0.2.0-phase1c (run 49348110519), .so verified for arm64/armv7/x86_64
 - [x] 1C-a.1 Lag hotfix: dirty-region present + tile cache + stylus-only pressure; options parity (opacity/colour/Undo, scrollable toolbar) — APK v0.2.1-phase1c1
-- [ ] 1C-b GLSurfaceView texture path (60fps measurement, replaces Bitmap copy if needed)
+- [x] 1C-b GLSurfaceView texture path (dirty-region glTexSubImage2D) — APK v0.3.0-phase1cb, pending user device smoothness check

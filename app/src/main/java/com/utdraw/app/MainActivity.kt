@@ -1,35 +1,36 @@
 package com.utdraw.app
 
 import android.app.Activity
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.DashPathEffect
-import android.graphics.Paint
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
 import android.os.Bundle
+import android.util.Log
 import android.view.MotionEvent
-import android.view.View
 import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
 
 /**
- * Phase 1C-a.1 (lag + parity hotfix over 1C-a):
- * - Present path is dirty-region only: touch stamps update a small rect in
- *   the C++ engine; onDraw copies just that region into the Bitmap
- *   (1C-a copied the full 960x640 frame per move event — the lag).
- * - Pressure is stylus-only. Finger pressure is noisy contact-size data
- *   and made stroke width wobble; finger strokes use pressure = 1.
- * - Options restored to prototype parity: labeled Size + Opacity sliders,
- *   colour palette, Undo (stroke-level, JNI pre-stroke snapshots), Clear.
- *   Brush row is horizontally scrollable so nothing runs off-screen.
- * Project-wide undo, layers etc. remain their roadmap phases (2+).
+ * Phase 1C-b: GL present path.
+ * Touch/stylus (UI thread) stamps into the C++ engine via JNI and requests
+ * a render; the GL thread uploads ONLY the dirty region with
+ * glTexSubImage2D and draws one textured quad (960x640 surface texture).
+ * Previous builds' behaviour is preserved (see docs/REGRESSION.md):
+ * 5 brushes, size/opacity/colour, Undo/Clear, outside-canvas surface,
+ * stylus-only pressure. Bitmap present (1C-a.1) remains in JNI as fallback.
  */
 class MainActivity : Activity() {
 
     companion object {
         init { System.loadLibrary("utdraw_native") }
+        private const val TAG = "UTDrawGL"
     }
 
     // JNI bridge (app/src/main/cpp/native-lib.cpp)
@@ -41,55 +42,28 @@ class MainActivity : Activity() {
     external fun nativeUndo()
     external fun nativeSnapshotInto(out: IntArray)
     external fun nativeSnapshotRegion(out: IntArray, x: Int, y: Int, w: Int, h: Int)
+    external fun nativeSnapshotRegionRGBA(out: ByteArray, x: Int, y: Int, w: Int, h: Int)
     external fun nativeConsumeDirty(margin: Int): IntArray
 
     private var brushId = 5 // Brush (BrushId ordinal in BrushPresets.h)
     private var brushSize = 8f
     private var brushOpacity = 1f
     private var currentColor = 0xFF222222.toInt()
-    private var drawView: DrawingView? = null
+    private var drawView: DrawingGLView? = null
 
-    inner class DrawingView : View(this@MainActivity) {
-        private var bmp: Bitmap? = null
-        private var fullPixels: IntArray? = null
-        private var needsFull = true
-        private var needsPresent = false
-        private val framePaint = Paint().apply {
-            style = Paint.Style.STROKE
-            color = 0xFFFF7043.toInt()
-            strokeWidth = 6f
-            pathEffect = DashPathEffect(floatArrayOf(24f, 16f), 0f)
+    inner class DrawingGLView : GLSurfaceView(this@MainActivity) {
+        @Volatile var needFull = true
+
+        init {
+            setEGLContextClientVersion(2)
+            setRenderer(RendererImpl())
+            renderMode = RENDERMODE_WHEN_DIRTY
+            requestRender()
         }
 
-        fun markDirty(full: Boolean = false) {
-            if (full) needsFull = true
-            needsPresent = true
-            invalidate()
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val b = bmp ?: Bitmap.createBitmap(960, 640, Bitmap.Config.ARGB_8888).also {
-                bmp = it; fullPixels = IntArray(960 * 640); needsFull = true
-            }
-            if (needsFull) {
-                val px = fullPixels!!
-                nativeSnapshotInto(px)
-                b.setPixels(px, 0, 960, 0, 0, 960, 640)
-                needsFull = false; needsPresent = false
-            } else if (needsPresent) {
-                val r = nativeConsumeDirty((brushSize + 6).toInt())
-                val (x, y, w, h) = intArrayOf(r[0], r[1], r[2], r[3])
-                if (w > 0 && h > 0) {
-                    val region = IntArray(w * h)
-                    nativeSnapshotRegion(region, x, y, w, h)
-                    b.setPixels(region, 0, w, x, y, w, h)
-                }
-                needsPresent = false
-            }
-            canvas.drawBitmap(b, null, android.graphics.Rect(0, 0, width, height), null)
-            val sx = width / 960f; val sy = height / 640f
-            canvas.drawRect(120f * sx, 80f * sy, 840f * sx, 560f * sy, framePaint)
+        fun markPresented(full: Boolean = false) {
+            if (full) this@DrawingGLView.needFull = true
+            requestRender()
         }
 
         private fun stylusPressure(e: MotionEvent, index: Int): Float =
@@ -107,7 +81,7 @@ class MainActivity : Activity() {
                         brushSize, brushOpacity
                     )
                     nativePoint(e.x * sx, e.y * sy, stylusPressure(e, 0))
-                    markDirty()
+                    markPresented()
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val isStylus = e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
@@ -116,11 +90,121 @@ class MainActivity : Activity() {
                         nativePoint(e.getHistoricalX(i) * sx, e.getHistoricalY(i) * sy, p)
                     }
                     nativePoint(e.x * sx, e.y * sy, stylusPressure(e, 0))
-                    markDirty()
+                    markPresented()
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> nativeEnd()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    nativeEnd(); markPresented()
+                }
             }
             return true
+        }
+
+        inner class RendererImpl : GLSurfaceView.Renderer {
+            private var program = 0
+            private var textureId = 0
+            private var vbo = 0
+            private var posAttr = -1
+            private var uvAttr = -1
+            private var texUniform = -1
+
+            private fun loadShader(type: Int, code: String): Int {
+                val s = GLES20.glCreateShader(type)
+                GLES20.glShaderSource(s, code)
+                GLES20.glCompileShader(s)
+                val status = IntArray(1)
+                GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, status, 0)
+                if (status[0] == 0) {
+                    Log.e(TAG, "shader compile failed: " + GLES20.glGetShaderInfoLog(s))
+                    GLES20.glDeleteShader(s); return 0
+                }
+                return s
+            }
+
+            override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+                GLES20.glClearColor(0.6f, 0.6f, 0.6f, 1f)
+                val vs = loadShader(GLES20.GL_VERTEX_SHADER,
+                    "attribute vec2 aPos; attribute vec2 aUv; varying vec2 vUv;" +
+                    "void main(){ vUv=aUv; gl_Position=vec4(aPos,0.0,1.0); }")
+                val fs = loadShader(GLES20.GL_FRAGMENT_SHADER,
+                    "precision mediump float; varying vec2 vUv; uniform sampler2D uTex;" +
+                    "void main(){ gl_FragColor=texture2D(uTex,vUv); }")
+                program = GLES20.glCreateProgram()
+                GLES20.glAttachShader(program, vs); GLES20.glAttachShader(program, fs)
+                GLES20.glLinkProgram(program)
+                val linkStatus = IntArray(1)
+                GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linkStatus, 0)
+                if (linkStatus[0] == 0) Log.e(TAG, "program link failed: " + GLES20.glGetProgramInfoLog(program))
+                posAttr = GLES20.glGetAttribLocation(program, "aPos")
+                uvAttr = GLES20.glGetAttribLocation(program, "aUv")
+                texUniform = GLES20.glGetUniformLocation(program, "uTex")
+
+                val tex = IntArray(1); GLES20.glGenTextures(1, tex, 0); textureId = tex[0]
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+
+                // Triangle strip: BL, BR, TL, TR. UV flipped vertically because
+                // snapshot row 0 (image top) uploads at GL texture v=0.
+                val verts = floatArrayOf(
+                    -1f, -1f, 0f, 1f,
+                     1f, -1f, 1f, 1f,
+                    -1f,  1f, 0f, 0f,
+                     1f,  1f, 1f, 0f
+                )
+                val fb: FloatBuffer = ByteBuffer.allocateDirect(verts.size * 4)
+                    .order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(verts); position(0) }
+                val buf = IntArray(1); GLES20.glGenBuffers(1, buf, 0); vbo = buf[0]
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo)
+                GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, verts.size * 4, fb, GLES20.GL_STATIC_DRAW)
+                this@DrawingGLView.needFull = true
+            }
+
+            override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+                GLES20.glViewport(0, 0, width, height)
+            }
+
+            private fun uploadRegion(x: Int, y: Int, w: Int, h: Int, full: Boolean) {
+                if (w <= 0 || h <= 0) return
+                val bytes = ByteArray(w * h * 4)
+                this@MainActivity.nativeSnapshotRegionRGBA(bytes, x, y, w, h)
+                val bb = ByteBuffer.wrap(bytes)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+                GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
+                if (full) {
+                    GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0,
+                        GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, bb)
+                } else {
+                    GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, x, y, w, h,
+                        GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, bb)
+                }
+            }
+
+            override fun onDrawFrame(gl: GL10?) {
+                if (program == 0 || textureId == 0) return
+                if (this@DrawingGLView.needFull) {
+                    uploadRegion(0, 0, 960, 640, true)
+                    this@MainActivity.nativeConsumeDirty(0)
+                    this@DrawingGLView.needFull = false
+                } else {
+                    val r = this@MainActivity.nativeConsumeDirty((this@MainActivity.brushSize + 6).toInt())
+                    if (r[2] > 0 && r[3] > 0) uploadRegion(r[0], r[1], r[2], r[3], false)
+                }
+                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+                GLES20.glUseProgram(program)
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+                GLES20.glUniform1i(texUniform, 0)
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo)
+                GLES20.glEnableVertexAttribArray(posAttr)
+                GLES20.glEnableVertexAttribArray(uvAttr)
+                GLES20.glVertexAttribPointer(posAttr, 2, GLES20.GL_FLOAT, false, 16, 0)
+                GLES20.glVertexAttribPointer(uvAttr, 2, GLES20.GL_FLOAT, false, 16, 8)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+                GLES20.glDisableVertexAttribArray(posAttr)
+                GLES20.glDisableVertexAttribArray(uvAttr)
+            }
         }
     }
 
@@ -130,7 +214,6 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        // Brushes + Undo + Clear (scrollable: nothing off-screen)
         val brushRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val brushes = listOf(
             31 to "Pencil HB", 5 to "Brush", 1 to "Airbrush", 3 to "Crayon", 6 to "Pixel"
@@ -151,16 +234,15 @@ class MainActivity : Activity() {
         }
         val undoBtn = Button(this).apply {
             text = "Undo"; textSize = 11f
-            setOnClickListener { nativeUndo(); drawView?.markDirty(full = true) }
+            setOnClickListener { nativeUndo(); drawView?.markPresented(full = true) }
         }
         val clearBtn = Button(this).apply {
             text = "Clear"; textSize = 11f
-            setOnClickListener { nativeClear(); drawView?.markDirty(full = true) }
+            setOnClickListener { nativeClear(); drawView?.markPresented(full = true) }
         }
         brushRow.addView(undoBtn); brushRow.addView(clearBtn)
         root.addView(HorizontalScrollView(this).apply { addView(brushRow) })
 
-        // Size slider (labeled)
         val sizeVal = TextView(this).apply { text = "8"; textSize = 13f }
         val sizeSeek = SeekBar(this).apply {
             max = 30; progress = 8
@@ -179,7 +261,6 @@ class MainActivity : Activity() {
             addView(sizeSeek, LinearLayout.LayoutParams(0, -2, 1f)); addView(sizeVal)
         })
 
-        // Opacity slider (labeled) — restored from prototype
         val opVal = TextView(this).apply { text = "100%"; textSize = 13f }
         val opSeek = SeekBar(this).apply {
             max = 100; progress = 100
@@ -198,7 +279,6 @@ class MainActivity : Activity() {
             addView(opSeek, LinearLayout.LayoutParams(0, -2, 1f)); addView(opVal)
         })
 
-        // Colour palette — restored (prototype had a colour picker)
         val palette = listOf(
             0xFF222222.toInt(), 0xFF000000.toInt(), 0xFFE53935.toInt(), 0xFFF57C00.toInt(),
             0xFFF9A825.toInt(), 0xFF43A047.toInt(), 0xFF1E88E5.toInt(), 0xFF8E24AA.toInt()
@@ -224,7 +304,7 @@ class MainActivity : Activity() {
         }
         root.addView(HorizontalScrollView(this).apply { addView(colorRow) })
 
-        drawView = DrawingView()
+        drawView = DrawingGLView()
         root.addView(drawView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
