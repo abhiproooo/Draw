@@ -25,6 +25,8 @@ after install. Add rows as phases land; never delete rows, only mark them.
 
 | Unified timeline model (hold/group/nested/audio-between-layers) + project undo log | 0.4.0-phase2 (in progress, 2A) | ✅ resolve/group/nested/undo-order tests | ☐ device when UI lands (2C) |
 
+| Playback resolve (fps/loop/clamp) + onion composite (red prev/green next, skip, loop) | 0.4.0-phase2 (in progress, 2B) | ✅ playback/onion tests | ☐ device when UI lands (2C) |
+
 ## Per-release gate
 
 1. `utdraw_tests` green in both modes: CPU fallback **and** `-DUT_DRAW_ENABLE_SKIA=ON`.

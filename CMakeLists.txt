@@ -11,6 +11,8 @@ add_library(utdraw_core
     shared/brush/BrushPresets.cpp
     shared/brush/DabGenerator.cpp
     shared/model/UnifiedTimeline.cpp
+    shared/engine/PlaybackEngine.cpp
+    shared/engine/OnionSkin.cpp
 )
 target_include_directories(utdraw_core PUBLIC shared)
 

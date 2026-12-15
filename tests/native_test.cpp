@@ -3,6 +3,9 @@
 #include "brush/DabGenerator.h"
 #include "model/UnifiedTimeline.h"
 #include "model/ProjectUndo.h"
+#include "model/Animation.h"
+#include "engine/PlaybackEngine.h"
+#include "engine/OnionSkin.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -172,6 +175,62 @@ int main() {
         auto u2 = undo.undo(); assert(u2 && u2->layerId == 2 && u2->frameSnapshot.pixel(4,4).b == 255);
         auto u1 = undo.undo(); assert(u1 && u1->frameSnapshot.pixel(3,3).r == 255);
         assert(!undo.undo().has_value());
+    }
+
+    // ---- Phase 2B: playback + onion skin ----
+    {
+        auto mkFrame = [](int x, int y, Color c) {
+            FrameStore f(32, 32); f.blendPixel(x, y, c, 1.f); return f;
+        };
+        Animation anim; anim.fps = 12;
+        TimelineRow row{TimelineRow::Kind::Layer, 1,
+            {Node::makeItem(ItemKind::Keyframe, 1, 1),
+             Node::makeItem(ItemKind::Keyframe, 2, 1),
+             Node::makeItem(ItemKind::Keyframe, 3, 1)}};
+        anim.timeline.rows = {row};
+        anim.setKeyframe(1, mkFrame(5, 5, {255, 0, 0, 255}));
+        anim.setKeyframe(2, mkFrame(10, 10, {0, 255, 0, 255}));
+        anim.setKeyframe(3, mkFrame(20, 20, {0, 0, 255, 255}));
+
+        PlaybackEngine play(&anim);
+        assert(play.totalFrames() == 3);
+        assert(play.frameIndexAtTime(0.0) == 0);
+        assert(play.frameIndexAtTime(0.09) == 1);          // 1.08 frames -> 1
+        assert(play.frameIndexAtTime(0.25) == 0);          // looped past end
+        assert(play.frameIndexAtTime(0.25, false) == 2);   // clamped
+        assert(play.frameIndexAtTime(-1.0) == 0);
+        assert(play.frameAtTime(0.09) == anim.payloadAt(1));
+
+        auto px = [&](const std::vector<Color>& img, int x, int y) { return img[size_t(y) * 32 + x]; };
+        OnionSettings s; s.beforeOpacity = 1.f; s.afterOpacity = 1.f;
+        auto img = OnionSkinRenderer::composite(anim, 1, s);
+        assert(img.size() == 32u * 32u);
+        assert(px(img, 10, 10).g == 255 && px(img, 10, 10).r == 0); // current untinted
+        assert(px(img, 5, 5).r > 0 && px(img, 5, 5).g == 0);        // prev = red tint
+        assert(px(img, 20, 20).g > 0 && px(img, 20, 20).r == 0);    // next = green tint
+
+        OnionSettings off; off.enabled = false;
+        auto imgOff = OnionSkinRenderer::composite(anim, 1, off);
+        assert(px(imgOff, 5, 5).a == 0 && px(imgOff, 20, 20).a == 0);
+
+        OnionSettings plain; plain.colored = false; plain.beforeOpacity = 1.f; plain.afterOpacity = 1.f;
+        auto imgP = OnionSkinRenderer::composite(anim, 1, plain);
+        assert(px(imgP, 5, 5).r == 255 && px(imgP, 20, 20).b == 255); // untinted onion
+
+        OnionSettings loopS; loopS.beforeOpacity = 1.f; loopS.afterOpacity = 1.f;
+        auto imgL = OnionSkinRenderer::composite(anim, 0, loopS);     // prev wraps to frame 3
+        assert(px(imgL, 20, 20).r > 0);
+        OnionSettings noLoop = loopS; noLoop.looping = false;
+        auto imgN = OnionSkinRenderer::composite(anim, 0, noLoop);
+        assert(px(imgN, 20, 20).a == 0);
+
+        OnionSettings skip2; skip2.skipping = 2; skip2.beforeOpacity = 1.f; skip2.afterOpacity = 1.f; skip2.looping = false;
+        auto imgS = OnionSkinRenderer::composite(anim, 0, skip2);     // next shown = frame idx2, not idx1
+        assert(px(imgS, 10, 10).a == 0 && px(imgS, 20, 20).g > 0);
+
+        OnionSettings caps; caps.framesBefore = 9; caps.framesAfter = -2; caps.skipping = 0;
+        caps.beforeOpacity = 2.f; caps.clampToMobileCaps();
+        assert(caps.framesBefore == 3 && caps.framesAfter == 0 && caps.skipping == 1 && caps.beforeOpacity == 1.f);
     }
 
     std::printf("ALL PHASE-1 TESTS PASSED (brushes=%zu functional=%d)\n",
